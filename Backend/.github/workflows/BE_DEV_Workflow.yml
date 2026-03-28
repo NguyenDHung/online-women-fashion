@@ -1,0 +1,93 @@
+name: BE Build & Deploy CI/CD Workflow
+
+on:
+  push:
+    branches:
+      - 'BE'
+  pull_request:
+    branches:
+      - 'BE'
+
+env:
+  ASPNETCORE_ENVIRONMENT: Production
+  PROJECT_PATH: VirtualTryonWomenFashion/VirtualTryonWomenFashion.API/VirtualTryonWomenFashion.API.csproj
+  PUBLISH_OUTPUT_PATH: ${{ github.workspace }}/publish
+
+jobs:
+  # -------------------------------
+  # 🔹 Job 1: Build & Test (for PR)
+  # -------------------------------
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v3
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v3
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore solution
+        working-directory: ./VirtualTryonWomenFashion
+        run: dotnet restore VirtualTryonWomenFashion.sln
+
+      - name: Build solution
+        working-directory: ./VirtualTryonWomenFashion
+        run: dotnet build VirtualTryonWomenFashion.sln --configuration Release --no-restore
+
+  # -------------------------------
+  # 🔹 Job 2: Deploy (after merge)
+  # -------------------------------
+  deploy:
+    name: Deploy to Azure
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'   # chỉ chạy khi merge vào branch BE
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v3
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v3
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore solution
+        working-directory: ./VirtualTryonWomenFashion
+        run: dotnet restore VirtualTryonWomenFashion.sln
+
+      - name: Build solution
+        working-directory: ./VirtualTryonWomenFashion
+        run: dotnet build VirtualTryonWomenFashion.sln --configuration Release --no-restore
+
+      - name: Publish API project
+        run: dotnet publish ${{ env.PROJECT_PATH }} --configuration Release --output ${{ env.PUBLISH_OUTPUT_PATH }}
+
+      - name: Create Production appsettings.json
+        run: echo '${{ secrets.APPSETTINGS_DEV_JSON }}' > ${{ env.PUBLISH_OUTPUT_PATH }}/appsettings.json
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ${{ env.PUBLISH_OUTPUT_PATH }}
